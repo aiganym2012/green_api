@@ -1,0 +1,252 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>GREEN-API: тестовая страница</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; padding: 40px 16px; font-family: system-ui, sans-serif; color: #222; background: #fff; }
+    main { display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: 24px; max-width: 900px; margin: 0 auto; }
+    section { display: flex; flex-direction: column; gap: 8px; margin-bottom: 40px; }
+    input, textarea, button { width: 100%; padding: 8px 10px; font: inherit; border: 1px solid #bbb; border-radius: 4px; }
+    textarea { resize: vertical; }
+    button { padding: 12px; background: #fff; cursor: pointer; }
+    button:hover:not(:disabled) { background: #eef8f0; border-color: #067a3a; }
+    button:disabled { opacity: .5; cursor: wait; }
+    summary { cursor: pointer; font-size: 14px; color: #666; }
+    details input { margin-top: 8px; }
+    .answer { display: flex; flex-direction: column; gap: 8px; }
+    #response { flex: 1; min-height: 480px; font: 14px/1.5 ui-monospace, monospace; }
+    @media (max-width: 640px) { main { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body>
+<main>
+  <div>
+    <section>
+      <input id="idInstance" placeholder="idInstance" inputmode="numeric" autocomplete="off">
+      <input id="apiToken" type="password" placeholder="ApiTokenInstance" autocomplete="off">
+      <details>
+        <summary>apiUrl (необязательно)</summary>
+        <input id="apiUrl" type="url" placeholder="Из личного кабинета">
+      </details>
+    </section>
+
+    <section>
+      <button type="button" data-method="getSettings">getSettings</button>
+      <button type="button" data-method="getStateInstance">getStateInstance</button>
+    </section>
+
+    <section>
+      <input id="messagePhone" type="tel" placeholder="77771234567">
+      <textarea id="message" rows="3" placeholder="Hello World!"></textarea>
+      <button type="button" data-method="sendMessage">sendMessage</button>
+    </section>
+
+    <section>
+      <input id="filePhone" type="tel" placeholder="77771234567">
+      <input id="fileUrl" type="url" placeholder="https://my.site.com/img/horse.png">
+      <button type="button" data-method="sendFileByUrl">sendFileByUrl</button>
+    </section>
+  </div>
+
+  <div class="answer">
+    <label for="response">Ответ:</label>
+    <textarea id="response" readonly></textarea>
+  </div>
+</main>
+
+<script>
+  const $ = (id) => document.getElementById(id);
+  const buttons = document.querySelectorAll('button[data-method]');
+
+  function required(id, name) {
+    const value = $(id).value.trim();
+    if (!value) throw new Error(`Заполните поле: ${name}`);
+    return value;
+  }
+
+  // 7 777 123-45-67 -> 77771234567@c.us; готовый chatId (с @) не меняется
+  function toChatId(value) {
+    if (value.includes('@')) return value;
+    const digits = value.replace(/\D/g, '');
+    if (!digits) throw new Error('Некорректный номер телефона');
+    return `${digits}@c.us`;
+  }
+
+  // Имя файла с расширением обязательно для sendFileByUrl
+  function fileNameFromUrl(value) {
+    let url;
+    try { url = new URL(value); } catch { throw new Error('Некорректная ссылка на файл'); }
+    const name = url.pathname.split('/').pop();
+    if (!name || !name.includes('.')) {
+      throw new Error('Ссылка должна вести на файл с расширением, например .png');
+    }
+    try { return decodeURIComponent(name); } catch { return name; }
+  }
+
+  // Тело запроса. Для методов без тела выполняется GET
+  const bodies = {
+    sendMessage: () => ({
+      chatId: toChatId(required('messagePhone', 'телефон')),
+      message: required('message', 'сообщение'),
+    }),
+    sendFileByUrl: () => {
+      const chatId = toChatId(required('filePhone', 'телефон'));
+      const urlFile = required('fileUrl', 'ссылка на файл');
+      return { chatId, urlFile, fileName: fileNameFromUrl(urlFile) };
+    },
+  };
+
+  function buildUrl(method) {
+    const id = required('idInstance', 'idInstance');
+    const token = required('apiToken', 'ApiTokenInstance');
+    if (!/^\d+$/.test(id)) throw new Error('idInstance должен состоять из цифр');
+    // Если apiUrl не указан, хост составляется из первых 4 цифр idInstance
+    const host = $('apiUrl').value.trim() || `https://${id.slice(0, 4)}.api.greenapi.com`;
+    return `${host.replace(/\/+$/, '')}/waInstance${id}/${method}/${encodeURIComponent(token)}`;
+  }
+
+  async function callMethod(method) {
+    const output = $('response');
+    buttons.forEach((b) => (b.disabled = true));
+    output.value = `${method}: выполняется запрос...`;
+    try {
+      const url = buildUrl(method);
+      const body = bodies[method]?.();
+      const options = body
+        ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }
+        : { method: 'GET' };
+      options.signal = AbortSignal.timeout(30000);
+
+      const response = await fetch(url, options);
+      const text = await response.text();
+      let result = text;
+      try { result = JSON.stringify(JSON.parse(text), null, 2); } catch { /* ответ не JSON */ }
+
+      output.value = response.ok
+        ? result
+        : `Ошибка HTTP ${response.status} ${response.statusText}\n${result}`;
+    } catch (error) {
+      if (error.name === 'TimeoutError') {
+        output.value = 'Превышено время ожидания ответа (30 с)';
+      } else if (error instanceof TypeError) {
+        output.value = 'Не удалось выполнить запрос. Проверьте интернет, idInstance и apiUrl.';
+      } else {
+        output.value = error.message;
+      }
+    } finally {
+      buttons.forEach((b) => (b.disabled = false));
+    }
+  }
+
+  buttons.forEach((b) => b.addEventListener('click', () => callMethod(b.dataset.method)));
+</script>
+
+<script>
+  // Оформление в японском стиле. Не влияет на запросы: блок можно удалить целиком
+  (() => {
+    const svg = (code) => `url("data:image/svg+xml,${encodeURIComponent(code)}")`;
+
+    // Волны сэйгайха
+    const arcs = (x, y) => [28, 21, 14, 7]
+      .map((r) => `<circle cx="${x}" cy="${y}" r="${r}" fill="#f6f0e4" stroke="#27496d" stroke-width="2"/>`)
+      .join('');
+    const waves = svg(`<svg xmlns="http://www.w3.org/2000/svg" width="56" height="28">${
+      arcs(0, 14) + arcs(56, 14) + arcs(28, 28) + arcs(0, 42) + arcs(56, 42)}</svg>`);
+
+    // Солнце и гора Фудзи
+    const scene = svg(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 260">
+      <circle cx="270" cy="95" r="75" fill="#bc002d" opacity=".85"/>
+      <path d="M0 260 L150 100 Q170 85 190 100 L360 260Z" fill="#27496d"/>
+      <path d="M150 100 Q170 85 190 100 L222 130 L200 122 L185 140 L170 122 L150 138 L140 122 L119 133Z" fill="#fffaf0"/>
+    </svg>`);
+
+    const style = document.createElement('style');
+    style.textContent = `
+      body { min-height: 100vh; padding-bottom: 130px; color: #2b2a28; background: #f6f0e4;
+             font-family: "Hiragino Mincho ProN", "Yu Mincho", Georgia, serif; }
+      body::before, body::after { content: ""; position: fixed; pointer-events: none; }
+      body::before { right: 0; bottom: 56px; width: min(34vw, 420px); aspect-ratio: 400 / 260;
+                     background: ${scene} center / contain no-repeat; opacity: .35; }
+      body::after { left: 0; right: 0; bottom: 0; height: 56px; background: ${waves}; opacity: .45; }
+      main { position: relative; z-index: 1; }
+      h1 { margin: 0 0 28px; text-align: center; font-size: 28px; font-weight: 400; letter-spacing: .2em; }
+      h1 small { display: block; margin-top: 4px; font-size: 13px; color: #bc002d; }
+      input, textarea { background: rgba(255, 252, 245, .93); border-color: #b9a88a; color: inherit; }
+      input:focus, textarea:focus { outline: 2px solid #bc002d; outline-offset: 1px; }
+      button { background: #bc002d; border-color: #8f0022; color: #fffaf0; letter-spacing: .08em;
+               box-shadow: 0 3px 0 #6e001a; transition: background .2s, transform .1s; }
+      button:hover:not(:disabled) { background: #9d0026; border-color: #6e001a; }
+      button:active:not(:disabled) { transform: translateY(3px); box-shadow: none; }
+      #response { border: 2px solid #2b2a28; }
+      #petals { position: fixed; inset: 0; z-index: 2; pointer-events: none; }
+    `;
+    document.head.append(style);
+
+    const title = document.createElement('h1');
+    title.innerHTML = '緑の便り<small>GREEN-API · вести от зелёного</small>';
+    document.body.prepend(title);
+
+    // Лепестки сакуры
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+
+    const canvas = document.createElement('canvas');
+    canvas.id = 'petals';
+    canvas.setAttribute('aria-hidden', 'true');
+    document.body.append(canvas);
+    const ctx = canvas.getContext('2d');
+
+    function resize() {
+      const ratio = window.devicePixelRatio || 1;
+      canvas.width = innerWidth * ratio;
+      canvas.height = innerHeight * ratio;
+      canvas.style.width = `${innerWidth}px`;
+      canvas.style.height = `${innerHeight}px`;
+      ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+    }
+    addEventListener('resize', resize);
+    resize();
+
+    const random = (min, max) => min + Math.random() * (max - min);
+    const petals = Array.from({ length: 35 }, () => ({
+      x: random(0, innerWidth), y: random(0, innerHeight),
+      size: random(5, 10), speed: random(20, 55), phase: random(0, 6.28),
+    }));
+
+    let last = performance.now();
+    function draw(now) {
+      const dt = Math.min((now - last) / 1000, 0.05);
+      last = now;
+      ctx.clearRect(0, 0, innerWidth, innerHeight);
+      for (const p of petals) {
+        p.phase += dt;
+        p.y += p.speed * dt;
+        p.x += (Math.sin(p.phase) * 25 + 12) * dt;
+        if (p.y > innerHeight + 15 || p.x > innerWidth + 15) {
+          p.x = random(-50, innerWidth);
+          p.y = -15;
+        }
+        const s = p.size;
+        ctx.save();
+        ctx.translate(p.x, p.y);
+        ctx.rotate(p.phase);
+        ctx.scale(1, 0.6 + Math.abs(Math.sin(p.phase * 1.5)) * 0.4);
+        ctx.fillStyle = 'rgba(240, 150, 175, .75)';
+        ctx.beginPath();
+        ctx.moveTo(0, s);
+        ctx.bezierCurveTo(-s * 1.3, s * 0.2, -s * 0.7, -s, -s * 0.2, -s * 0.8);
+        ctx.lineTo(0, -s * 0.5);
+        ctx.lineTo(s * 0.2, -s * 0.8);
+        ctx.bezierCurveTo(s * 0.7, -s, s * 1.3, s * 0.2, 0, s);
+        ctx.fill();
+        ctx.restore();
+      }
+      requestAnimationFrame(draw);
+    }
+    requestAnimationFrame(draw);
+  })();
+</script>
+</body>
+</html>
