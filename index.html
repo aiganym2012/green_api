@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>GREEN-API: тестовая страница</title>
+  <title>GREEN-API</title>
   <style>
     * { box-sizing: border-box; }
     body { margin: 0; padding: 40px 16px; font-family: system-ui, sans-serif; color: #222; background: #fff; }
@@ -67,15 +67,13 @@
     return value;
   }
 
-  // 7 777 123-45-67 -> 77771234567@c.us; готовый chatId (с @) не меняется
   function toChatId(value) {
     if (value.includes('@')) return value;
     const digits = value.replace(/\D/g, '');
     if (!digits) throw new Error('Некорректный номер телефона');
     return `${digits}@c.us`;
   }
-
-  // Имя файла с расширением обязательно для sendFileByUrl
+  
   function fileNameFromUrl(value) {
     let url;
     try { url = new URL(value); } catch { throw new Error('Некорректная ссылка на файл'); }
@@ -86,7 +84,6 @@
     try { return decodeURIComponent(name); } catch { return name; }
   }
 
-  // Тело запроса. Для методов без тела выполняется GET
   const bodies = {
     sendMessage: () => ({
       chatId: toChatId(required('messagePhone', 'телефон')),
@@ -145,18 +142,15 @@
 </script>
 
 <script>
-  // Оформление в японском стиле. Не влияет на запросы: блок можно удалить целиком
   (() => {
     const svg = (code) => `url("data:image/svg+xml,${encodeURIComponent(code)}")`;
 
-    // Волны сэйгайха
     const arcs = (x, y) => [28, 21, 14, 7]
       .map((r) => `<circle cx="${x}" cy="${y}" r="${r}" fill="#f6f0e4" stroke="#27496d" stroke-width="2"/>`)
       .join('');
     const waves = svg(`<svg xmlns="http://www.w3.org/2000/svg" width="56" height="28">${
       arcs(0, 14) + arcs(56, 14) + arcs(28, 28) + arcs(0, 42) + arcs(56, 42)}</svg>`);
 
-    // Солнце и гора Фудзи
     const scene = svg(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 260">
       <circle cx="270" cy="95" r="75" fill="#bc002d" opacity=".85"/>
       <path d="M0 260 L150 100 Q170 85 190 100 L360 260Z" fill="#27496d"/>
@@ -186,10 +180,9 @@
     document.head.append(style);
 
     const title = document.createElement('h1');
-    title.innerHTML = '緑の便り<small>GREEN-API · вести от зелёного</small>';
+    title.innerHTML = '緑の便り<small>GREEN-API</small>';
     document.body.prepend(title);
 
-    // Лепестки сакуры
     if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
 
     const canvas = document.createElement('canvas');
